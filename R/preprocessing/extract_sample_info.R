@@ -57,7 +57,7 @@ extract_sample_info <-
       if (!is.null(sample.pattern)){
 
         file.path <-
-          path.file[
+          files[
             grepl(
               x = files,
               pattern = sample.pattern
