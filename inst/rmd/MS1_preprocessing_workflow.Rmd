@@ -45,15 +45,15 @@ knitr::opts_chunk$set(
 params <-
   params_setup( 
     
-    path.mzml = "N:/SUN-CBMR-Metabolomics/Projects/AMP_test_project/mzML/TE_RPS_MS1/",
+    path.mzml = "N:/SUN-CBMR-Metabolomics/Projects/AMP_test_project/mzML/TE_LIP_MS1/",
     
-    standard.name = TRUE,  # TRUE, FALSE
+    standard.name = FALSE,  # TRUE, FALSE
     
     # Metadata
     path.meta.pos = NULL,
     path.meta.neg = NULL,
     
-    meta.match.col = "Sample", # "Sample" for standard.name = TRUE, "Sample.name" for 
+    meta.match.col = "Sample.name", 
     
     # Library match
     rt_tolerance = 0.3,
@@ -66,7 +66,7 @@ params <-
     
     ### Only modify if not standard workflow
     method = NULL,
-    path.result = "N:/SUN-CBMR-Metabolomics/Projects/AMP_test_project/peaktable/TE_RPS_MS1_tar_untar_msdial/",
+    path.result = "N:/SUN-CBMR-Metabolomics/Projects/AMP_test_project/peaktable/TE_LIP_MS1_tar/",
     sample.pattern = ".mzML",
     
     # Library path
@@ -81,7 +81,7 @@ params$author <- "xxx (xxx@sund.ku.dk)"
 ```
 
 #### 1 QC of internal standards
-```{r 01_01_Preprocessing_IS, eval = FALSE}
+```{r 01_01_Preprocessing_IS, eval = TRUE}
 
 params$mzmine.mz.tol.pos <- 0.4
 params$mzmine.rt.tol.pos <- 0.01
@@ -94,7 +94,7 @@ run_module(module = "Preprocessing_IS",
 
 ```
 
-```{r 01_02_QC_IS, eval = FALSE}
+```{r 01_02_QC_IS, eval = TRUE}
 
 params$reference.type <- "reference" # reference or median
 params$figure_height <- 900
@@ -110,7 +110,7 @@ run_module(module = "QC_IS",
 
 #### 2 Preprocessing
 ### 2.1 Targeted preprocessing
-```{r 02_01_Targeted preprocessing, eval = FALSE}
+```{r 02_01_Targeted preprocessing, eval = TRUE}
 
 params$mzmine.mz.tol.pos <- params$mz_tolerance
 params$mzmine.rt.tol.pos <- params$rt_tolerance
@@ -233,7 +233,7 @@ run_module(module = "tar_untar_xcms",
 ```
 
 ### 2.6 Targeted-untargeted preprocessing - msdial
-```{r 02_06_Targeted-untargeted with msdial, eval = TRUE}
+```{r 02_06_Targeted-untargeted with msdial, eval = FALSE}
 
 params$mz_tol_pos <- params$mz_tolerance
 params$rt_tol_pos <- params$rt_tolerance
