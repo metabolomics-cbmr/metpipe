@@ -47,7 +47,7 @@ params <-
     
     path.mzml = "N:/SUN-CBMR-Metabolomics/Projects/AMP_test_project/mzML/TE_LIP_MS1/",
     
-    standard.name = FALSE,  # TRUE, FALSE
+    standard.name = TRUE,  # TRUE, FALSE
     
     # Metadata
     path.meta.pos = NULL,
@@ -71,8 +71,8 @@ params <-
     
     # Library path
     #"N:/SUN-CBMR-Metabolomics/Workflow/library/
-    path.lib = "H:/Documents/CBMR_workflow/packages/metpipe/inst/rmd/lib_rds/library.MS1.rds",
-    path.lib.is = "H:/Documents/CBMR_workflow/packages/metpipe/inst/rmd/lib_rds/library.MS1.IS.rds",
+    path.lib = "N:/Documents/CBMR_workflow/packages/metpipe/inst/rmd/lib_rds/library.MS1.rds",
+    path.lib.is = "N:/Documents/CBMR_workflow/packages/metpipe/inst/rmd/lib_rds/library.MS1.IS.rds",
     path.msp = "N:/SUN-CBMR-Metabolomics/Workflow/library/msdial.library.MS1.rds"
 
 )
