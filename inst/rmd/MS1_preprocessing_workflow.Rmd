@@ -2,28 +2,62 @@
 title: "Data preprocessing workflow"
 author: "CBMR Metabolomics Platform"
 date: "`r base::Sys.Date()`"
-
-# knit: ( function(inputFile, encoding) { 
-#           rmarkdown::render( inputFile, 
-#                              encoding = encoding, 
-#                              output_file = paste0( substr(inputFile,1,nchar(inputFile)-4), '_', Sys.Date(),'.html')) 
-#           })
           
 output:
   html_document:
     theme: flatly
     toc: yes
-    toc_depth: '3'
+    toc_float:
+      collapsed: false
+    toc_depth: '4'
     df_print: paged
 ---
 
+<style type="text/css">
+body{
+  font-size: 12px;
+  }
+td {
+  font-size: 14px;
+}
+h1.title {
+  font-size: 22px;
+}
+h4.author {
+  font-size: 16px;
+}
+h4.date {
+  font-size: 16px;
+}
+
+h1 {
+  font-size: 18px;
+}
+h2 {
+  font-size: 16px;
+}
+h3 {
+  font-size: 14px;
+}
+h4 {
+  font-size: 12px;
+}
+h5 {
+  font-size: 12px;
+}
+code.r{
+  font-size: 12px;
+}
+pre {
+  font-size: 14px;
+}
+</style>
+
 ```{r setup overall environment, include = FALSE}
 
-wd <- dirname(rstudioapi::getSourceEditorContext()$path)
-setwd(wd)
+# wd <- dirname(rstudioapi::getSourceEditorContext()$path)
+# setwd(wd)
 library(metpipe)
-library(ggplot2)
-library(openxlsx)
 library(tidyverse)
 
 knitr::opts_chunk$set(
@@ -42,7 +76,7 @@ knitr::opts_chunk$set(
 params <-
   params_setup( 
     
-    path.mzml = "N:/SUN-CBMR-Metabolomics/Projects/AMP_test_project/mzML/TE_LIP_MS1/",
+    path.mzml = "N:/SUN-CBMR-Metabolomics/Projects/AMP_test_project/mzML/EX_RPS_MS1/",
     
     standard.name = TRUE,  # TRUE, FALSE
     
@@ -63,13 +97,13 @@ params <-
     
     ### Only modify if not standard workflow
     method = NULL,
-    path.result = "N:/SUN-CBMR-Metabolomics/Projects/AMP_test_project/peaktable/TE_LIP_MS1_tar/",
+    path.result = "N:/SUN-CBMR-Metabolomics/Projects/AMP_test_project/peaktable/EX_RPS_MS1_tar/",
     sample.pattern = ".mzML",
     
     # Library path
     #"N:/SUN-CBMR-Metabolomics/Workflow/library/
-    path.lib = "N:/Documents/CBMR_workflow/packages/metpipe/inst/rmd/lib_rds/library.MS1.rds",
-    path.lib.is = "N:/Documents/CBMR_workflow/packages/metpipe/inst/rmd/lib_rds/library.MS1.IS.rds",
+    path.lib = "N:/SUN-CBMR-Metabolomics/Workflow/library/library.MS1.rds",
+    path.lib.is = "N:/SUN-CBMR-Metabolomics/Workflow/library/library.MS1.IS.rds",
     path.msp = "N:/SUN-CBMR-Metabolomics/Workflow/library/msdial.library.MS1.rds"
 
 )
@@ -80,11 +114,11 @@ params$author <- "xxx (xxx@sund.ku.dk)"
 #### 1 QC of internal standards
 ```{r 01_01_Preprocessing_IS, eval = TRUE}
 
-params$mzmine.mz.tol.pos <- 0.4
-params$mzmine.rt.tol.pos <- 0.01
+params$mzmine.mz.tol.pos <- 0.01
+params$mzmine.rt.tol.pos <- 0.4
 
-params$mzmine.mz.tol.neg <- 0.4
-params$mzmine.rt.tol.neg <- 0.01
+params$mzmine.mz.tol.neg <- 0.01
+params$mzmine.rt.tol.neg <- 0.4
 
 run_module(module = "Preprocessing_IS",
            params = params)
@@ -94,8 +128,8 @@ run_module(module = "Preprocessing_IS",
 ```{r 01_02_QC_IS, eval = TRUE}
 
 params$reference.type <- "reference" # reference or median
-params$figure_height <- 900
-params$figure_width <- 800
+# params$figure_height <- 900
+# params$figure_width <- 800
 
 params$path.peaktable.IS.pos <- NULL
 params$path.peaktable.IS.neg <- NULL
@@ -112,12 +146,10 @@ run_module(module = "QC_IS",
 params$mzmine.mz.tol.pos <- params$mz_tolerance
 params$mzmine.rt.tol.pos <- params$rt_tolerance
 params$mzmine.min.peaks.in.row.pos <- 1
-params$mzmine.min.peaks.in.row.pos.percent <- 0
 
 params$mzmine.mz.tol.neg <- params$mzmine.mz.tol.pos
 params$mzmine.rt.tol.neg <- params$mzmine.rt.tol.pos
 params$mzmine.min.peaks.in.row.neg <- params$mzmine.min.peaks.in.row.pos
-params$mzmine.min.peaks.in.row.neg.percent <- params$mzmine.min.peaks.in.row.pos.percent
 
 run_module(module = "Targeted",
            params = params)
@@ -130,7 +162,7 @@ run_module(module = "Targeted",
 ### XCMS setup
 params$para.pos <-
   list( # para.peak.picking
-        max_peakwidth = 0.7*60,
+        max_peakwidth = 0.6*60,
         min_peakwidth = 0.1*60,
         ppm = 10,
         snthresh = 10,
@@ -164,12 +196,10 @@ run_module(module = "Untargeted_xcms",
 params$mzmine.mz.tol.pos <- params$mz_tolerance
 params$mzmine.rt.tol.pos <- params$rt_tolerance
 params$mzmine.min.peaks.in.row.pos <- 1
-params$mzmine.min.peaks.in.row.pos.percent <- 0
 
 params$mzmine.mz.tol.neg <- params$mzmine.mz.tol.pos
 params$mzmine.rt.tol.neg <- params$mzmine.rt.tol.pos
 params$mzmine.min.peaks.in.row.neg <- params$mzmine.min.peaks.in.row.pos
-params$mzmine.min.peaks.in.row.neg.percent <- params$mzmine.min.peaks.in.row.pos.percent
 
 run_module(module = "Untargeted_mzmine",
            params = params)
@@ -283,9 +313,9 @@ params$rt.range <- c(0.6, 30)         # c(0, 30), only keep peaks in 0 - 30 min
 # Filter based on missings
 params$filter_by_missing_feature_pct <- 50
 
-# Missing imputation
-params$missing.impute.method <- "LoD"  # "LoD", "HF", "median", "min", "mean"
-params$missing.is.impute.method <- "LoD"
+# # Missing imputation
+# params$missing.impute.method <- "LoD"  # "LoD", "HF", "median", "min", "mean"
+# params$missing.is.impute.method <- "LoD"
 
 run_module(module = "Clean",
            params = params)
@@ -318,8 +348,8 @@ params$missing.feature.thres <- 30
 # Misssing imputation
 # "LoD", "HF", "median", "min", "mean"
 
-params$missing.impute.method.sample <- "LoD"  
-params$missing.impute.method.is <- "LoD"
+params$missing.impute.method.sample <- "HF"  
+params$missing.impute.method.is <- "HF"
 
 # Outlier removal
 
@@ -333,7 +363,7 @@ params$type.to.remove <- c("Met", "CA", "IQ", "sol", "BL")
 # Normalization method
 #c("bestis", "low_cv", "pqn", "nomis", "qspline", "loess", "sum", "median", "combat", "limma")
 
-params$norm.method <- c("bestis", "low_cv", "sum", "median")
+params$norm.method <- c("bestis", "low_cv", "pqn", "loess", "sum", "median")
 
 run_module(module = "Normalization",
            params = params)
@@ -353,6 +383,15 @@ params$feature_col_nr <- 2
 
 run_module(module = "Merge",
            params = params)
+
+```
+
+#### 6 QC report
+```{r 06_QC_report, eval = TRUE}
+
+run_module(module = "QC_report",
+           params = params,
+           file = "H:\\Documents\\CBMR_workflow\\packages\\metpipe\\inst\\rmd/QC_report.Rmd")
 
 ```
 
