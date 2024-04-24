@@ -78,11 +78,11 @@ params <-
     
     path.mzml = "N:/SUN-CBMR-Metabolomics/Projects/AMP_test_project/mzML/EX_RPS_MS1/",
     
-    standard.name = TRUE,  # TRUE, FALSE
+    standard.name = FALSE,  # TRUE, FALSE
     
     # Metadata
-    path.meta.pos = NULL,
-    path.meta.neg = NULL,
+    path.meta.pos = "N:/SUN-CBMR-Metabolomics/Projects/AMP_test_project/files/meta/EX_RPS_meta_pos.xlsx",
+    path.meta.neg = "N:/SUN-CBMR-Metabolomics/Projects/AMP_test_project/files/meta/EX_RPS_meta_neg.xlsx",
     
     meta.match.col = "Sample.name", 
     
@@ -299,7 +299,7 @@ params$peaktable.sample.pattern <- NULL #".mzML Peak area"
 params$mz_col_nr <- 2
 params$rt_col_nr <- 3
 params$identity_col_nr <- 4
-params$others <- c()
+params$others <- c(19:21)
 
 ### Peak cleaning setup
 
@@ -336,8 +336,8 @@ params$peaktable.sample.pattern <- NULL #".mzML Peak area"
 params$mz_col_nr <- 1
 params$rt_col_nr <- 2
 params$identity_col_nr <- 3
-params$sample_col_nr <- 4
-params$others <- c()
+params$sample_col_nr <- 7
+params$others <- c(4:6)
 
 ### Processing parameters
 # Filter based on missings
@@ -363,7 +363,7 @@ params$type.to.remove <- c("Met", "CA", "IQ", "sol", "BL")
 # Normalization method
 #c("bestis", "low_cv", "pqn", "nomis", "qspline", "loess", "sum", "median", "combat", "limma")
 
-params$norm.method <- c("bestis", "low_cv", "pqn", "loess", "sum", "median")
+params$norm.method <- c("bestis", "low_cv", "pqn", "loess", "sum", "median", "limma")
 
 run_module(module = "Normalization",
            params = params)
@@ -390,8 +390,7 @@ run_module(module = "Merge",
 ```{r 06_QC_report, eval = TRUE}
 
 run_module(module = "QC_report",
-           params = params,
-           file = "H:\\Documents\\CBMR_workflow\\packages\\metpipe\\inst\\rmd/QC_report.Rmd")
+           params = params)
 
 ```
 
