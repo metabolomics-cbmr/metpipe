@@ -55,7 +55,7 @@ extract_is <-
                 colnames.rt[i],
                 ISTD,
                 colnames.peak.area[i]) %>%
-        mutate( ISTD = ifelse( grepl("\\:[^\\:]*$", ISTD),
+        mutate( ISTD = ifelse( grepl(": 0.", ISTD, fixed = TRUE),
                                substr(ISTD, 1, regexpr("\\:[^\\:]*$", ISTD)-1),
                                ISTD)) # mzmine3
 
