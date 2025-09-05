@@ -15,6 +15,7 @@ devtools::document()
 remotes::install_github("https://github.com/qian-gao/metpipe",
                          auth_token = "REDACTED_TOKEN")
 
+library(metpipe)
 ### function description
 
 #' @title overview_tab
