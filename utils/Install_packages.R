@@ -29,8 +29,8 @@ if( length(new.pkgs.from.bioc) ) {
   
 }
 
-remotes::install_github("https://github.com/qian-gao/metpipe", 
-                         auth_token = "REDACTED_TOKEN")
+remotes::install_github("https://github.com/qian-gao/metpipe",
+                        auth_token = "REDACTED_TOKEN")
 
 
 install.packages("C:/Users/zfj107/Downloads/ggrepel_0.9.2.tar.gz", repos = NULL, type="source")
