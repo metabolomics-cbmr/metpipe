@@ -170,8 +170,8 @@ path_lib_istd_pos <- ifelse(!is.na(method$path_lib_istd_pos), paste0(path_workfl
 path_lib_istd_neg <- ifelse(!is.na(method$path_lib_istd_neg), paste0(path_workflow, method$path_lib_istd_neg), NA)
 path_lib_pos <- ifelse(!is.na(method$path_lib_pos), paste0(path_workflow, method$path_lib_pos), NA)
 path_lib_neg <- ifelse(!is.na(method$path_lib_neg), paste0(path_workflow, method$path_lib_neg), NA)
-sepectral_lib <- strsplit(method$path_spectral, "|", fixed = TRUE)[[1]]
-path_spectral_lib <- paste0(path_workflow, sepectral_lib)
+spectral_lib <- strsplit(method$path_spectral, "|", fixed = TRUE)[[1]]
+path_spectral_lib <- paste0(path_workflow, spectral_lib)
 mzmine_user <- paste0(path_workflow, "/parameters/qiangao.mzuser")
 mzmine_memory <- "-memory none"
 mzmine_threads <- "-threads auto"
@@ -254,7 +254,7 @@ config <- list(
   path_lib_istd_neg = path_lib_istd_neg,
   path_lib_pos = path_lib_pos,
   path_lib_neg = path_lib_neg,
-  sepectral_lib = sepectral_lib,
+  spectral_lib = spectral_lib,
   path_spectral_lib = path_spectral_lib,
   figure_height = figure_height,
   figure_width = figure_width,
