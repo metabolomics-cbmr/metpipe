@@ -66,47 +66,18 @@ pre { /* Code block - determines code spacing between lines */
 library(yaml)
 library(dplyr)
 
-load_metpipe_runtime <- function() {
-  package_mode <- tolower(trimws(Sys.getenv("METPIPE_PACKAGE_MODE", unset = "local")))
-  if (!package_mode %in% c("local", "installed")) package_mode <- "local"
-
-  if (identical(package_mode, "installed")) {
-    if (!requireNamespace("metpipe", quietly = TRUE)) {
-      stop("METPIPE_PACKAGE_MODE='installed' but package 'metpipe' is not installed")
-    }
-    library(metpipe)
-    return("installed")
-  }
-
-  candidates <- unique(Filter(nzchar, c(
-    Sys.getenv("METPIPE_LOCAL_ROOT", ""),
-    "H:/Documents/CBMR_workflow/packages/metpipe",
-    normalizePath(getwd(), winslash = "/", mustWork = FALSE),
-    normalizePath(file.path(getwd(), ".."), winslash = "/", mustWork = FALSE),
-    normalizePath(file.path(getwd(), "..", ".."), winslash = "/", mustWork = FALSE)
-  )))
-
-  is_pkg_root <- function(path) {
-    dir.exists(path) &&
-      file.exists(file.path(path, "DESCRIPTION")) &&
-      dir.exists(file.path(path, "R"))
-  }
-
-  roots <- candidates[vapply(candidates, is_pkg_root, logical(1))]
-  if (length(roots) == 0) {
-    stop("Cannot locate local metpipe package root. Set METPIPE_LOCAL_ROOT to your metpipe folder.")
-  }
-
-  if (!requireNamespace("pkgload", quietly = TRUE)) {
-    stop("pkgload is required for local source loading. Install with install.packages('pkgload').")
-  }
-
-  Sys.setenv(METPIPE_LOCAL_ROOT = roots[[1]])
-  pkgload::load_all(path = roots[[1]], export_all = FALSE, quiet = TRUE)
-  "local"
+helper_candidates <- c(
+  file.path(getwd(), "helpers_workflow.R"),
+  file.path(getwd(), "inst", "scripts", "helpers_workflow.R"),
+  system.file("scripts", "helpers_workflow.R", package = "metpipe")
+)
+helper_candidates <- helper_candidates[file.exists(helper_candidates)]
+if (length(helper_candidates) == 0) {
+  stop("Cannot locate shared helper script helpers_workflow.R")
 }
+source(helper_candidates[[1]], local = TRUE)
 
-metpipe_runtime <- load_metpipe_runtime()
+metpipe_runtime <- wf_load_metpipe_runtime()
 
 knitr::opts_chunk$set(
   message = FALSE,
@@ -115,21 +86,9 @@ knitr::opts_chunk$set(
   include = TRUE
 )
 
-is_blank <- function(x) {
-  is.null(x) || length(x) == 0 || all(is.na(x)) || !nzchar(trimws(as.character(x[1])))
-}
-
-require_path <- function(path, name) {
-  if (is_blank(path)) stop(name, " is required")
-  path <- as.character(path)[1]
-  if (!dir.exists(path)) stop(name, " does not exist: ", path)
-  normalizePath(path, winslash = "/", mustWork = TRUE)
-}
-
-join_path <- function(base, rel) {
-  if (is_blank(rel) || is.na(rel)) return(NA_character_)
-  normalizePath(file.path(base, as.character(rel)[1]), winslash = "/", mustWork = FALSE)
-}
+is_blank <- wf_is_blank
+require_path <- wf_require_path
+join_path <- wf_join_path
 
 ```
 

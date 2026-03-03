@@ -3,58 +3,19 @@ title: "Data post processing"
 author: "CBMR Metabolomics Platform"
 date: "`r base::Sys.Date()`"
           
-output:
-  html_document:
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    toc-expand: 2
+    toc-location: left
     theme: flatly
-    toc: yes
-    toc_float:
-      collapsed: false
-    toc_depth: '3'
-    number_sections: true
-    df_print: paged
+self-contained: true
 
 params:
   config: ""
 ---
-<style type="text/css">
-body{
-  font-size: 12px;
-  }
-td {
-  font-size: 14px;
-}
-h1.title {
-  font-size: 22px;
-}
-h4.author {
-  font-size: 16px;
-}
-h4.date {
-  font-size: 16px;
-}
 
-h1 {
-  font-size: 18px;
-}
-h2 {
-  font-size: 16px;
-}
-h3 {
-  font-size: 14px;
-}
-h4 {
-  font-size: 12px;
-}
-h5 {
-  font-size: 12px;
-}
-code.r{
-  font-size: 12px;
-}
-pre { /* Code block - determines code spacing between lines */
-  font-size: 14px;
-}
-</style>
 
 ```{r setup environment, include = FALSE, warning = FALSE}
 
@@ -64,47 +25,18 @@ library(stringr)
 library(tidyr)
 library(yaml)
 
-load_metpipe_runtime <- function() {
-  package_mode <- tolower(trimws(Sys.getenv("METPIPE_PACKAGE_MODE", unset = "local")))
-  if (!package_mode %in% c("local", "installed")) package_mode <- "local"
-
-  if (identical(package_mode, "installed")) {
-    if (!requireNamespace("metpipe", quietly = TRUE)) {
-      stop("METPIPE_PACKAGE_MODE='installed' but package 'metpipe' is not installed")
-    }
-    library(metpipe)
-    return("installed")
-  }
-
-  candidates <- unique(Filter(nzchar, c(
-    Sys.getenv("METPIPE_LOCAL_ROOT", ""),
-    "H:/Documents/CBMR_workflow/packages/metpipe",
-    normalizePath(getwd(), winslash = "/", mustWork = FALSE),
-    normalizePath(file.path(getwd(), ".."), winslash = "/", mustWork = FALSE),
-    normalizePath(file.path(getwd(), "..", ".."), winslash = "/", mustWork = FALSE)
-  )))
-
-  is_pkg_root <- function(path) {
-    dir.exists(path) &&
-      file.exists(file.path(path, "DESCRIPTION")) &&
-      dir.exists(file.path(path, "R"))
-  }
-
-  roots <- candidates[vapply(candidates, is_pkg_root, logical(1))]
-  if (length(roots) == 0) {
-    stop("Cannot locate local metpipe package root. Set METPIPE_LOCAL_ROOT to your metpipe folder.")
-  }
-
-  if (!requireNamespace("pkgload", quietly = TRUE)) {
-    stop("pkgload is required for local source loading. Install with install.packages('pkgload').")
-  }
-
-  Sys.setenv(METPIPE_LOCAL_ROOT = roots[[1]])
-  pkgload::load_all(path = roots[[1]], export_all = FALSE, quiet = TRUE)
-  "local"
+helper_candidates <- c(
+  file.path(getwd(), "helpers_workflow.R"),
+  file.path(getwd(), "inst", "scripts", "helpers_workflow.R"),
+  system.file("scripts", "helpers_workflow.R", package = "metpipe")
+)
+helper_candidates <- helper_candidates[file.exists(helper_candidates)]
+if (length(helper_candidates) == 0) {
+  stop("Cannot locate shared helper script helpers_workflow.R")
 }
+source(helper_candidates[[1]], local = TRUE)
 
-metpipe_runtime <- load_metpipe_runtime()
+metpipe_runtime <- wf_load_metpipe_runtime()
 
 knitr::opts_chunk$set(
   message = FALSE,
@@ -113,44 +45,15 @@ knitr::opts_chunk$set(
   include = TRUE
 )
 
-is_blank <- function(x) {
-  is.null(x) || length(x) == 0 || all(is.na(x)) || !nzchar(trimws(as.character(x[1])))
-}
-
-as_flag <- function(x) {
-  if (is.logical(x)) return(isTRUE(x))
-  if (is.numeric(x)) return(!is.na(x[1]) && x[1] != 0)
-  if (is.character(x)) return(tolower(trimws(x[1])) %in% c("true", "t", "1", "y", "yes"))
-  FALSE
-}
-
-cfg_required <- function(cfg, name) {
-  val <- cfg[[name]]
-  if (is_blank(val)) stop("Missing required config field: ", name)
-  val
-}
-
-as_meta_df <- function(x) {
-  if (is.null(x)) return(NULL)
-  out <- data.frame(x, check.names = FALSE)
-  if (nrow(out) == 0) return(NULL)
-  out
-}
+is_blank <- wf_is_blank
+as_flag <- wf_as_flag
+cfg_required <- wf_cfg_required
+as_meta_df <- wf_as_meta_df
 ```
 
 ```{r pipeline input}
 
-if (is_blank(params$config)) {
-  stop("params$config is required")
-}
-if (!file.exists(params$config)) {
-  stop("Config file does not exist: ", params$config)
-}
-
-config <- read_yaml(params$config)
-if (is.null(config) || !is.list(config)) {
-  stop("Invalid YAML config: expected a named list")
-}
+config <- wf_read_yaml_config(params$config, label = "params$config")
 
 path_workflow = cfg_required(config, "path_workflow")
 run.pos = as_flag(config$run.pos)
@@ -168,6 +71,7 @@ impute.method.sample = config$impute.method.sample
 impute.method.is = config$impute.method.is
 norm.po.sample.to.use = config$norm.po.sample.to.use
 norm.method = config$norm.method
+norm.batch.wise = as_flag(config$norm.batch.wise)
 sample.type.keep = config$sample.type.keep
 final.norm = config$final.norm
 final.eval.sample.to.use = config$final.eval.sample.to.use
@@ -198,10 +102,7 @@ if (!is.null(peaktable_neg) && !file.exists(peaktable_neg)) {
 rds_datalist <- cfg_required(config, "rds_datalist")
 path_datatable <- cfg_required(config, "path_datatable")
 
-for (out_path in c(rds_datalist, path_datatable)) {
-  out_dir <- dirname(out_path)
-  if (!dir.exists(out_dir)) dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
-}
+wf_ensure_parent_dirs(c(rds_datalist, path_datatable))
 
 db_file <- file.path(path_workflow, "library", "metabolomics_workbench_refmet_20250515.csv")
 if (!file.exists(db_file)) {
@@ -233,6 +134,7 @@ impute.method.sample = config$impute.method.sample
 impute.method.is = config$impute.method.is
 norm.po.sample.to.use = config$norm.po.sample.to.use
 norm.method = config$norm.method
+norm.batch.wise = config$norm.batch.wise
 sample.type.keep = config$sample.type.keep
 final.norm = config$final.norm
 final.eval.sample.to.use = config$final.eval.sample.to.use
@@ -308,6 +210,7 @@ datalist <-
       #c("bestis", "low_cv", "pqn", "loess", "sum", "median", "limma")
       po.sample.to.use = norm.po.sample.to.use,
       norm.method = norm.method,
+      norm.batch.wise = norm.batch.wise,
       sample.type.keep = sample.type.keep
       )
 
@@ -324,6 +227,8 @@ datalist <-
     sample.type.keep = final.sample.type.keep,
     db_file = db_file
   )
+
+datalist <- as_metpipe_datalist(datalist, stage = "merged")
 
 cat("Final selected normalization method is: ", final.norm, "\n")
 saveRDS(datalist, rds_datalist)

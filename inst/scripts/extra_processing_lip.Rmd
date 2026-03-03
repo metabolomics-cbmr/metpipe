@@ -168,9 +168,8 @@ rds_datalist <- "D:/Projects/MP197/peaktable/_BL_LIPS_FPASEF/datalist.rds"
 
 datalist <- readRDS(rds_datalist)
 
-if (!is.list(datalist) || is.null(datalist$datatable) || is.null(datalist$sample.info) || is.null(datalist$feature.info)) {
-  stop("Invalid datalist: expected datatable, sample.info, and feature.info")
-}
+datalist <- as_metpipe_datalist(datalist, validate = FALSE)
+if (!is_merged(datalist)) stop("Invalid datalist: expected merged datatable, sample.info, and feature.info")
 
 # change theoretical annotation to unknown
 sample.info <- datalist$sample.info
@@ -265,6 +264,8 @@ datatable.new <- cbind(sample.info, peaks.new)
 
 datalist$datatable.no.theo <- datatable.new
 datalist$feature.info.no.theo <- feature.info.no.theo
+
+datalist <- as_metpipe_datalist(datalist, stage = "merged")
 
 saveRDS(datalist, rds_datalist)
 ```

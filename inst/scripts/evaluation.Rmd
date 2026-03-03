@@ -59,52 +59,24 @@ pre { /* Code block - determines code spacing between lines */
 ```{r setup environment, include = FALSE, warning = FALSE}
 
 library(dplyr)
+library(tidyr)
 library(tibble)
 library(plotly)
 library(ggsci)
 library(yaml)
 
-load_metpipe_runtime <- function() {
-  package_mode <- tolower(trimws(Sys.getenv("METPIPE_PACKAGE_MODE", unset = "local")))
-  if (!package_mode %in% c("local", "installed")) package_mode <- "local"
-
-  if (identical(package_mode, "installed")) {
-    if (!requireNamespace("metpipe", quietly = TRUE)) {
-      stop("METPIPE_PACKAGE_MODE='installed' but package 'metpipe' is not installed")
-    }
-    library(metpipe)
-    return("installed")
-  }
-
-  candidates <- unique(Filter(nzchar, c(
-    Sys.getenv("METPIPE_LOCAL_ROOT", ""),
-    "H:/Documents/CBMR_workflow/packages/metpipe",
-    normalizePath(getwd(), winslash = "/", mustWork = FALSE),
-    normalizePath(file.path(getwd(), ".."), winslash = "/", mustWork = FALSE),
-    normalizePath(file.path(getwd(), "..", ".."), winslash = "/", mustWork = FALSE)
-  )))
-
-  is_pkg_root <- function(path) {
-    dir.exists(path) &&
-      file.exists(file.path(path, "DESCRIPTION")) &&
-      dir.exists(file.path(path, "R"))
-  }
-
-  roots <- candidates[vapply(candidates, is_pkg_root, logical(1))]
-  if (length(roots) == 0) {
-    stop("Cannot locate local metpipe package root. Set METPIPE_LOCAL_ROOT to your metpipe folder.")
-  }
-
-  if (!requireNamespace("pkgload", quietly = TRUE)) {
-    stop("pkgload is required for local source loading. Install with install.packages('pkgload').")
-  }
-
-  Sys.setenv(METPIPE_LOCAL_ROOT = roots[[1]])
-  pkgload::load_all(path = roots[[1]], export_all = FALSE, quiet = TRUE)
-  "local"
+helper_candidates <- c(
+  file.path(getwd(), "helpers_workflow.R"),
+  file.path(getwd(), "inst", "scripts", "helpers_workflow.R"),
+  system.file("scripts", "helpers_workflow.R", package = "metpipe")
+)
+helper_candidates <- helper_candidates[file.exists(helper_candidates)]
+if (length(helper_candidates) == 0) {
+  stop("Cannot locate shared helper script helpers_workflow.R")
 }
+source(helper_candidates[[1]], local = TRUE)
 
-metpipe_runtime <- load_metpipe_runtime()
+metpipe_runtime <- wf_load_metpipe_runtime()
 
 knitr::opts_chunk$set(
   message = FALSE,
@@ -113,9 +85,7 @@ knitr::opts_chunk$set(
   include = TRUE
 )
 
-is_blank <- function(x) {
-  is.null(x) || length(x) == 0 || all(is.na(x)) || !nzchar(trimws(as.character(x[1])))
-}
+is_blank <- wf_is_blank
 
 has_cols <- function(df, cols) {
   !is.null(df) && is.data.frame(df) && all(cols %in% names(df))
@@ -124,25 +94,34 @@ has_cols <- function(df, cols) {
 
 ```{r pipeline input}
 
-if (is_blank(params$config)) {
-  stop("params$config is required")
-}
-if (!file.exists(params$config)) {
-  stop("Config file does not exist: ", params$config)
-}
+config <- wf_read_yaml_config(params$config, label = "params$config")
 
-config <- read_yaml(params$config)
-if (is.null(config) || !is.list(config)) {
-  stop("Invalid YAML config: expected a named list")
-}
-
-rds_datalist <- config$rds_datalist
-if (is_blank(rds_datalist)) {
-  stop("Missing required config field: rds_datalist")
-}
+rds_datalist <- wf_cfg_required(config, "rds_datalist")
 if (!file.exists(rds_datalist)) {
   stop("datalist file not found: ", rds_datalist)
 }
+
+norm_methods_selected <- config$norm.method
+if (is.null(norm_methods_selected)) {
+  norm_methods_selected <- character(0)
+}
+if (length(norm_methods_selected) == 1 && grepl(",", norm_methods_selected, fixed = TRUE)) {
+  norm_methods_selected <- trimws(unlist(strsplit(norm_methods_selected, ",", fixed = TRUE)))
+}
+norm_methods_selected <- unique(tolower(as.character(norm_methods_selected[!is.na(norm_methods_selected)])))
+
+is_norm_selected <- function(method_name) {
+  tolower(method_name) %in% norm_methods_selected
+}
+
+show.bestis <- is_norm_selected("bestis")
+show.low_cv <- is_norm_selected("low_cv")
+show.sum <- is_norm_selected("sum")
+show.median <- is_norm_selected("median")
+show.pqn <- is_norm_selected("pqn")
+show.loess <- is_norm_selected("loess")
+show.combat <- is_norm_selected("combat")
+show.limma <- is_norm_selected("limma")
 
 ```
 
@@ -155,8 +134,9 @@ if (!is.list(datalist)) {
   stop("Invalid datalist object: expected a list")
 }
 
-pos <- datalist$pos
-neg <- datalist$neg
+datalist <- as_metpipe_datalist(datalist, validate = FALSE)
+pos <- get_mode(datalist, "pos", required = FALSE)
+neg <- get_mode(datalist, "neg", required = FALSE)
 
 run.clean.pos <- !is.null(pos) && !is.null(pos$peaks_cleaned) && has_cols(pos$features_cleaned, c("Identity", "Feature_type"))
 run.clean.neg <- !is.null(neg) && !is.null(neg$peaks_cleaned) && has_cols(neg$features_cleaned, c("Identity", "Feature_type"))
@@ -192,108 +172,106 @@ figs$p1
 ```{r, eval = run.clean.pos, fig.width = 9, fig.height = 4}
 ggplotly(figs$p2)
 ```
-
-### Missing in features
-```{r, eval = run.clean.pos, fig.width = 9, fig.height = 4}
-ggplotly(figs$p3)
+```{r pca-title-bestis-pos, results='asis', eval = run.norm.pos && show.bestis && !is.null(pca.plot$bestis)}
+cat("#### Best IS\n")
 ```
+### Missing in features
+```{r PCA-Bestid pos, fig.height = 4, fig.width = 8, eval = run.norm.pos && show.bestis && !is.null(pca.plot$bestis)}
+ggplotly(figs$p3)
+a <- ggplotly(pca.plot$bestis, session="knitr")
+b <- ggplotly(pca.plot.type$bestis, session="knitr")
 
-## Internal standards {.tabset}
-```{r eval = run.istd.pos}
-
-istd.index <- datalist$pos$features_cleaned$Feature_type == "IS"
-features.istd <- datalist$pos$features_cleaned[istd.index, ]
+subplot(a, b)
 istd <- datalist$pos$peaks_cleaned[istd.index, ]
 
 data.istd <- data.frame(t(istd))
-names(data.istd) <- features.istd$Identity_raw
-
-data.input <- 
-  list(data.istd = data.istd, 
-       sample.info = datalist$pos$meta_cleaned)
-
-plt.is.rsd <-
-  plot_istd_rsd(datalist = data.input)
-
+```{r pca-title-lowcv-pos, results='asis', eval = run.norm.pos && show.low_cv && !is.null(pca.plot$low_cv)}
+cat("#### Lowest CV\n")
 ```
 
+```{r PCA-Lowest CV pos, fig.height = 4, fig.width = 8, eval = run.norm.pos && show.low_cv && !is.null(pca.plot$low_cv)}
+  list(data.istd = data.istd, 
+a <- ggplotly(pca.plot$low_cv, session="knitr")
+b <- ggplotly(pca.plot.type$low_cv, session="knitr")
+
+subplot(a, b)
 ### RSD
 ```{r rsd.bar.plot pos, fig.height = 6, fig.width = 8, eval = run.istd.pos}
 
-ggplotly(plt.is.rsd$plt.rsd)
-
+```{r pca-title-sum-pos, results='asis', eval = run.norm.pos && show.sum && !is.null(pca.plot$sum)}
+cat("#### Sum\n")
 ```
 
-### IS intensities in samples
-```{r rsd.sample pos, eval = run.istd.pos}
+```{r PCA-Normalized_by_sum pos, fig.height = 4, fig.width = 8, eval = run.norm.pos && show.sum && !is.null(pca.plot$sum)}
 
-plt.is.rsd$plt.int
+a <- ggplotly(pca.plot$sum, session="knitr")
+b <- ggplotly(pca.plot.type$sum, session="knitr")
 
-```
-
+subplot(a, b)
 ## Normalization comparison
 ```{r, eval = run.norm.pos}
+```{r pca-title-median-pos, results='asis', eval = run.norm.pos && show.median && !is.null(pca.plot$median)}
+cat("#### Median\n")
+```
 
-pca.plot <- 
+```{r PCA-Normalized_by_median pos, fig.height = 4, fig.width = 8, eval = run.norm.pos && show.median && !is.null(pca.plot$median)}
   plot_list_pca(
-    x = datalist$pos$peaks_norm,
-    group = datalist$pos$meta_norm$Sample.batch,
-    group.label = "Batch",
-    plotly.text = datalist$pos$meta_norm$Sample)
+a <- ggplotly(pca.plot$median, session="knitr")
+b <- ggplotly(pca.plot.type$median, session="knitr")
 
-pca.plot.type <- 
-  plot_list_pca(
+subplot(a, b)
     x = datalist$pos$peaks_norm,
     group = datalist$pos$meta_norm$Sample.type,
     group.label = "Sample type",
-    plotly.text = datalist$pos$meta_norm$Sample)
-
-plt.eval <-
-  plot_eval( x = datalist$pos$peaks_norm,
-             type = datalist$pos$meta_norm$Sample.type)
-
+```{r pca-title-pqn-pos, results='asis', eval = run.norm.pos && show.pqn && !is.null(pca.plot$pqn)}
+cat("#### PQN\n")
 ```
 
-### PCA {.tabset .tabset-pills}
+```{r PCA-Normalized_by_PQN pos, fig.height = 4, fig.width = 8, eval = run.norm.pos && show.pqn && !is.null(pca.plot$pqn)}
+plt.eval <-
+a <- ggplotly(pca.plot$pqn, session="knitr")
+b <- ggplotly(pca.plot.type$pqn, session="knitr")
 
+subplot(a, b)
 #### Raw Data
 
 ```{r PCA-Loaded pos, fig.height = 4, fig.width = 8, eval = run.norm.pos}
-
-a <- ggplotly(pca.plot$raw, session="knitr", showlegend = T)
-b <- ggplotly(pca.plot.type$raw, session="knitr", showlegend = T)
-
-subplot(a, b)
+```{r pca-title-loess-pos, results='asis', eval = run.norm.pos && show.loess && !is.null(pca.plot$loess)}
+cat("#### Loess\n")
 ```
 
-#### Best IS
+```{r PCA-Normalized_by_loess pos, fig.height = 4, fig.width = 8, eval = run.norm.pos && show.loess && !is.null(pca.plot$loess)}
+b <- ggplotly(pca.plot.type$raw, session="knitr", showlegend = T)
+a <- ggplotly(pca.plot$loess, session="knitr")
+b <- ggplotly(pca.plot.type$loess, session="knitr")
 
+subplot(a, b)
 ```{r PCA-Bestid pos, fig.height = 4, fig.width = 8, eval = run.norm.pos}
 
 if (!is.null(pca.plot$bestis)){
-
-  a <- ggplotly(pca.plot$bestis, session="knitr")
-  b <- ggplotly(pca.plot.type$bestis, session="knitr")
-  
-  subplot(a, b)
-}
-
+```{r pca-title-combat-pos, results='asis', eval = run.norm.pos && show.combat && !is.null(pca.plot$combat)}
+cat("#### Combat\n")
 ```
 
-#### Lowest CV
+```{r PCA-Normalized_by_combat pos, fig.height = 4, fig.width = 8, eval = run.norm.pos && show.combat && !is.null(pca.plot$combat)}
+  b <- ggplotly(pca.plot.type$bestis, session="knitr")
+a <- ggplotly(pca.plot$combat, session="knitr")
+b <- ggplotly(pca.plot.type$combat, session="knitr")
+
+subplot(a, b)
 
 ```{r PCA-Lowest CV pos, fig.height = 4, fig.width = 8, eval = run.norm.pos}
 
-if (!is.null(pca.plot$low_cv)){
-
-  a <- ggplotly(pca.plot$low_cv, session="knitr")
-  b <- ggplotly(pca.plot.type$low_cv, session="knitr")
-  
-  subplot(a, b)
-}
-
+```{r pca-title-limma-pos, results='asis', eval = run.norm.pos && show.limma && !is.null(pca.plot$limma)}
+cat("#### limma\n")
 ```
 
+```{r PCA-Normalized_by_limma pos, fig.height = 4, fig.width = 8, eval = run.norm.pos && show.limma && !is.null(pca.plot$limma)}
+  a <- ggplotly(pca.plot$low_cv, session="knitr")
+a <- ggplotly(pca.plot$limma, session="knitr")
+b <- ggplotly(pca.plot.type$limma, session="knitr")
+
+subplot(a, b)
 #### Sum
 
 ```{r PCA-Normalized_by_sum pos, fig.height = 4, fig.width = 8, eval = run.norm.pos}
@@ -389,109 +367,107 @@ plt.eval$plt.mad.mean
 #### Variance
 ```{r VAR pos, fig.height = 3, fig.width = 8, eval = run.norm.pos}
 
-plt.eval$plt.var
-plt.eval$plt.var.sum
-
+```{r pca-title-bestis-neg, results='asis', eval = run.norm.neg && show.bestis && !is.null(pca.plot$bestis)}
+cat("#### Best IS\n")
 ```
-$~$
+plt.eval$plt.var.sum
+```{r PCA-Bestid neg, fig.height = 4, fig.width = 8, eval = run.norm.neg && show.bestis && !is.null(pca.plot$bestis)}
+```
+a <- ggplotly(pca.plot$bestis, session="knitr")
+b <- ggplotly(pca.plot.type$bestis, session="knitr")
 
-# Negative mode
-## Missing distribution {.tabset .tabset-pills}
-```{r, eval = run.clean.neg}
-
-data_cleaned <- datalist$neg$peaks_cleaned
+subplot(a, b)
 rownames(data_cleaned) <- datalist$neg$features_cleaned$Identity
 
 figs <- 
-  missing_eval(data_cleaned = data_cleaned)
+```{r pca-title-lowcv-neg, results='asis', eval = run.norm.neg && show.low_cv && !is.null(pca.plot$low_cv)}
+cat("#### Lowest CV\n")
 ```
-
+```
+```{r PCA-Lowest CV neg, fig.height = 4, fig.width = 8, eval = run.norm.neg && show.low_cv && !is.null(pca.plot$low_cv)}
 ### Overall
-```{r, eval = run.clean.neg, fig.width = 11, fig.height = 5}
-figs$p1
-```
-
-### Missing in samples
-```{r, eval = run.clean.neg, fig.width = 9, fig.height = 4}
-ggplotly(figs$p2)
-```
-
-### Missing in features
-```{r, eval = run.clean.neg, fig.width = 9, fig.height = 4}
-ggplotly(figs$p3)
-```
-
-## Internal standards {.tabset}
-```{r eval = run.istd.neg}
-
-istd.index <- datalist$neg$features_cleaned$Feature_type == "IS"
-features.istd <- datalist$neg$features_cleaned[istd.index, ]
-istd <- datalist$neg$peaks_cleaned[istd.index, ]
-
-data.istd <- data.frame(t(istd))
-names(data.istd) <- features.istd$Identity_raw
-
-data.input <- 
-  list(data.istd = data.istd, 
-       sample.info = datalist$neg$meta_cleaned)
-
-plt.is.rsd <-
-  plot_istd_rsd(datalist = data.input)
-
-```
-
-### RSD
-```{r rsd.bar.plot neg, fig.height = 6, fig.width = 8, eval = run.istd.neg}
-
-ggplotly(plt.is.rsd$plt.rsd)
-
-```
-
-### IS intensities in samples
-```{r rsd.sample neg, eval = run.istd.neg}
-
-plt.is.rsd$plt.int
-
-```
-
-## Normalization comparison
-```{r, eval = run.norm.neg}
-
-pca.plot <- 
-  plot_list_pca(
-    x = datalist$neg$peaks_norm,
-    group = datalist$neg$meta_norm$Sample.batch,
-    group.label = "Batch",
-    plotly.text = datalist$neg$meta_norm$Sample)
-
-pca.plot.type <- 
-  plot_list_pca(
-    x = datalist$neg$peaks_norm,
-    group = datalist$neg$meta_norm$Sample.type,
-    group.label = "Sample type",
-    plotly.text = datalist$neg$meta_norm$Sample)
-
-plt.eval <-
-  plot_eval( x = datalist$neg$peaks_norm,
-             type = datalist$neg$meta_norm$Sample.type)
-
-```
-
-### PCA {.tabset .tabset-pills}
-
-#### Raw Data
-
-```{r PCA-Loaded neg, fig.height = 4, fig.width = 8, eval = run.norm.neg}
-
-a <- ggplotly(pca.plot$raw, session="knitr", showlegend = T)
-b <- ggplotly(pca.plot.type$raw, session="knitr", showlegend = T)
+a <- ggplotly(pca.plot$low_cv, session="knitr")
+b <- ggplotly(pca.plot.type$low_cv, session="knitr")
 
 subplot(a, b)
 ```
 
-#### Best IS
+### Missing in features
+```{r pca-title-sum-neg, results='asis', eval = run.norm.neg && show.sum && !is.null(pca.plot$sum)}
+cat("#### Sum\n")
+```
+ggplotly(figs$p3)
+```{r PCA-Normalized_by_sum neg, fig.height = 4, fig.width = 8, eval = run.norm.neg && show.sum && !is.null(pca.plot$sum)}
 
-```{r PCA-Bestid neg, fig.height = 4, fig.width = 8, eval = run.norm.neg}
+a <- ggplotly(pca.plot$sum, session="knitr")
+b <- ggplotly(pca.plot.type$sum, session="knitr")
+
+subplot(a, b)
+data.istd <- data.frame(t(istd))
+names(data.istd) <- features.istd$Identity_raw
+
+```{r pca-title-median-neg, results='asis', eval = run.norm.neg && show.median && !is.null(pca.plot$median)}
+cat("#### Median\n")
+```
+
+```{r PCA-Normalized_by_median neg, fig.height = 4, fig.width = 8, eval = run.norm.neg && show.median && !is.null(pca.plot$median)}
+       sample.info = datalist$neg$meta_cleaned)
+a <- ggplotly(pca.plot$median, session="knitr")
+b <- ggplotly(pca.plot.type$median, session="knitr")
+
+subplot(a, b)
+```{r rsd.bar.plot neg, fig.height = 6, fig.width = 8, eval = run.istd.neg}
+
+ggplotly(plt.is.rsd$plt.rsd)
+```{r pca-title-pqn-neg, results='asis', eval = run.norm.neg && show.pqn && !is.null(pca.plot$pqn)}
+cat("#### PQN\n")
+```
+
+```{r PCA-Normalized_by_PQN neg, fig.height = 4, fig.width = 8, eval = run.norm.neg && show.pqn && !is.null(pca.plot$pqn)}
+
+a <- ggplotly(pca.plot$pqn, session="knitr")
+b <- ggplotly(pca.plot.type$pqn, session="knitr")
+
+subplot(a, b)
+## Normalization comparison
+```{r, eval = run.norm.neg}
+
+```{r pca-title-loess-neg, results='asis', eval = run.norm.neg && show.loess && !is.null(pca.plot$loess)}
+cat("#### Loess\n")
+```
+
+```{r PCA-Normalized_by_loess neg, fig.height = 4, fig.width = 8, eval = run.norm.neg && show.loess && !is.null(pca.plot$loess)}
+    x = datalist$neg$peaks_norm,
+a <- ggplotly(pca.plot$loess, session="knitr")
+b <- ggplotly(pca.plot.type$loess, session="knitr")
+
+subplot(a, b)
+    x = datalist$neg$peaks_norm,
+    group = datalist$neg$meta_norm$Sample.type,
+    group.label = "Sample type",
+```{r pca-title-combat-neg, results='asis', eval = run.norm.neg && show.combat && !is.null(pca.plot$combat)}
+cat("#### Combat\n")
+```
+
+```{r PCA-Normalized_by_combat neg, fig.height = 4, fig.width = 8, eval = run.norm.neg && show.combat && !is.null(pca.plot$combat)}
+plt.eval <-
+a <- ggplotly(pca.plot$combat, session="knitr")
+b <- ggplotly(pca.plot.type$combat, session="knitr")
+
+subplot(a, b)
+#### Raw Data
+
+```{r PCA-Loaded neg, fig.height = 4, fig.width = 8, eval = run.norm.neg}
+```{r pca-title-limma-neg, results='asis', eval = run.norm.neg && show.limma && !is.null(pca.plot$limma)}
+cat("#### limma\n")
+```
+
+```{r PCA-Normalized_by_limma neg, fig.height = 4, fig.width = 8, eval = run.norm.neg && show.limma && !is.null(pca.plot$limma)}
+b <- ggplotly(pca.plot.type$raw, session="knitr", showlegend = T)
+a <- ggplotly(pca.plot$limma, session="knitr")
+b <- ggplotly(pca.plot.type$limma, session="knitr")
+
+subplot(a, b)
 
 if (!is.null(pca.plot$bestis)){
 

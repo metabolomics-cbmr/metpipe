@@ -2,19 +2,41 @@
 
 args <- commandArgs(trailingOnly = TRUE)
 
+script_args <- commandArgs(trailingOnly = FALSE)
+file_arg <- grep("^--file=", script_args, value = TRUE)
+script_dir <- if (length(file_arg) > 0) {
+  dirname(normalizePath(sub("^--file=", "", file_arg[1]), winslash = "/", mustWork = FALSE))
+} else {
+  normalizePath(getwd(), winslash = "/", mustWork = FALSE)
+}
+
+helper_candidates <- c(
+  file.path(script_dir, "helpers_workflow.R"),
+  file.path(getwd(), "helpers_workflow.R"),
+  file.path(getwd(), "inst", "scripts", "helpers_workflow.R"),
+  system.file("scripts", "helpers_workflow.R", package = "metpipe")
+)
+helper_candidates <- helper_candidates[file.exists(helper_candidates)]
+if (length(helper_candidates) == 0) {
+  stop("Cannot locate shared helper script helpers_workflow.R")
+}
+source(helper_candidates[[1]], local = TRUE)
+
 get_arg <- function(name) {
   i <- which(args == name)
   if (length(i) == 0) return(NULL)
   return(args[i + 1])
 }
 
-is_blank <- function(x) {
-  is.null(x) || length(x) == 0 || all(is.na(x)) || !nzchar(trimws(as.character(x[1])))
-}
+is_blank <- wf_is_blank
 
 package_mode <- tolower(trimws(ifelse(
   is_blank(get_arg("--package-mode")),
-  Sys.getenv("METPIPE_PACKAGE_MODE", unset = "local"),
+  ifelse(
+    is_blank(Sys.getenv("METPIPE_PACKAGE_MODE", unset = "")),
+    ifelse(dir.exists("/wd"), "installed", "local"),
+    Sys.getenv("METPIPE_PACKAGE_MODE", unset = "")
+  ),
   get_arg("--package-mode")
 )))
 
@@ -54,57 +76,49 @@ pick_first <- function(...) {
   NULL
 }
 
-resolve_workflow_script <- function(path_workflow, script_name, package_mode) {
-  local_source_script <- file.path(Sys.getenv("METPIPE_LOCAL_ROOT", unset = ""), "inst", "scripts", script_name)
-  local_script <- file.path(path_workflow, script_name)
-  pkg_script <- system.file("scripts", script_name, package = "metpipe")
-
-  if (identical(package_mode, "local")) {
-    if (nzchar(Sys.getenv("METPIPE_LOCAL_ROOT", unset = "")) && file.exists(local_source_script)) return(local_source_script)
-    if (file.exists(local_script)) return(local_script)
-    if (nzchar(pkg_script) && file.exists(pkg_script)) return(pkg_script)
-  } else {
-    if (nzchar(pkg_script) && file.exists(pkg_script)) return(pkg_script)
-    if (file.exists(local_script)) return(local_script)
-    if (nzchar(Sys.getenv("METPIPE_LOCAL_ROOT", unset = "")) && file.exists(local_source_script)) return(local_source_script)
-  }
-
-  stop("Cannot find script: ", script_name)
+resolve_yaml <- function(path_workflow, path_yaml = NULL) {
+  if (!is.null(path_yaml)) return(path_yaml)
+  wf_resolve_module_script(path_workflow, "prep_yaml.Rmd")
 }
 
-resolve_yaml <- function(path_workflow, path_yaml = NULL, package_mode = "local") {
-  if (!is.null(path_yaml)) return(path_yaml)
-
-  local_source_yaml <- file.path(Sys.getenv("METPIPE_LOCAL_ROOT", unset = ""), "inst", "scripts", "prep_yaml.Rmd")
-  pkg_yaml <- system.file("scripts", "prep_yaml.Rmd", package = "metpipe")
-  local_yaml <- file.path(path_workflow, "scripts", "prep_yaml.Rmd")
-
-  if (identical(package_mode, "local")) {
-    if (nzchar(Sys.getenv("METPIPE_LOCAL_ROOT", unset = "")) && file.exists(local_source_yaml)) return(local_source_yaml)
-    if (file.exists(local_yaml)) return(local_yaml)
-    if (nzchar(pkg_yaml) && file.exists(pkg_yaml)) return(pkg_yaml)
-  } else {
-    if (nzchar(pkg_yaml) && file.exists(pkg_yaml)) return(pkg_yaml)
-    if (file.exists(local_yaml)) return(local_yaml)
-    if (nzchar(Sys.getenv("METPIPE_LOCAL_ROOT", unset = "")) && file.exists(local_source_yaml)) return(local_source_yaml)
+normalize_start_from <- function(x) {
+  if (is_blank(x)) return(NULL)
+  key <- tolower(trimws(as.character(x)[1]))
+  aliases <- c(
+    "preprocess" = "preprocessing_mzmine",
+    "preprocessing" = "preprocessing_mzmine",
+    "preprocessing_mzmine" = "preprocessing_mzmine",
+    "convert" = "convert_output",
+    "convert_output" = "convert_output",
+    "qc" = "qc_istd",
+    "qc_istd" = "qc_istd",
+    "post" = "post_processing",
+    "post_processing" = "post_processing",
+    "eval" = "evaluation",
+    "evaluation" = "evaluation",
+    "extra" = "extra_processing_lip",
+    "extra_processing_lip" = "extra_processing_lip"
+  )
+  resolved <- unname(aliases[key])
+  if (is.na(resolved) || is_blank(resolved)) {
+    stop("Invalid --start-from value: ", x,
+         ". Allowed: preprocessing_mzmine, convert_output, qc_istd, post_processing, evaluation, extra_processing_lip")
   }
-
-  stop("Cannot find prep_yaml.Rmd in workflow folder or installed package")
+  resolved
 }
 
 path_raw <- get_arg("--raw")
-
-if (is.null(path_raw)) {
-  stop("Missing required argument: --raw <path>")
-}
+start_from <- get_arg("--start-from")
+start_key <- normalize_start_from(start_from)
+requires_prepare <- is.null(start_key) || identical(start_key, "preprocessing_mzmine")
 
 default_workflow <- if (dir.exists("/wd")) "/wd" else getwd()
-default_result <- gsub("raw|mzML", "peaktable", path_raw)
+default_result <- if (!is.null(path_raw)) gsub("raw|mzML", "peaktable", path_raw) else NULL
 default_temp <- if (dir.exists("/home/Temp")) "/home/Temp" else tempdir()
 
 path_workflow <- pick_first(get_arg("--workflow"), default_workflow)
 path_result <- pick_first(get_arg("--result"), default_result)
-path_yaml <- resolve_yaml(path_workflow = path_workflow, path_yaml = get_arg("--yaml"), package_mode = package_mode)
+path_yaml <- get_arg("--yaml")
 
 default_mzmine <- file.path(path_workflow, "mzmine_linux", "bin", "mzmine")
 if (!file.exists(default_mzmine)) {
@@ -114,36 +128,67 @@ if (!file.exists(default_mzmine)) {
 path_mzmine <- pick_first(get_arg("--mzmine"), default_mzmine)
 path_temp <- pick_first(get_arg("--temp"), default_temp)
 qc <- pick_first(get_arg("--qc"), "BL,NIST,PO,sol,CP,IQ,BPL,MMix,PB,SP0625,SP1125,SP25,SP5,SP10,SP,SP40,POJ,POK")
+config_override <- get_arg("--config")
 
-prepare_workflow <- resolve_workflow_script(path_workflow, "prepare_workflow.R", package_mode = package_mode)
-run_workflow <- resolve_workflow_script(path_workflow, "run_workflow.R", package_mode = package_mode)
+prepare_workflow <- wf_resolve_module_script(path_workflow, "prepare_workflow.R")
+run_workflow <- wf_resolve_module_script(path_workflow, "run_workflow.R")
 
-# Prepare workflow
-status_prepare <- system2(
-  "Rscript",
-  args = c(
-    shQuote(prepare_workflow),
-    "--raw", shQuote(path_raw),
-    "--temp", shQuote(path_temp),
-    "--workflow", shQuote(path_workflow),
-    "--mzmine", shQuote(path_mzmine),
-    "--result", shQuote(path_result),
-    "--yaml", shQuote(path_yaml),
-    "--qc", shQuote(qc),
-    "--package-mode", shQuote(package_mode),
-    "--local-pkg-root", shQuote(local_pkg_root)
-  )
-)
+if (!is_blank(config_override)) {
+  config_file <- config_override
+  if (!file.exists(config_file)) {
+    stop("--config file does not exist: ", config_file)
+  }
+} else {
+  if (is_blank(path_result)) {
+    stop("`--result` is required when --config is not provided")
+  }
 
-if (!identical(status_prepare, 0L)) {
-  stop("prepare_workflow.R failed with exit code: ", status_prepare)
+  config_candidate <- file.path(path_result, "config.yml")
+
+  if (requires_prepare) {
+    if (is_blank(path_raw)) {
+      stop("Missing required argument: --raw <path> when running from preprocessing")
+    }
+    path_yaml <- resolve_yaml(path_workflow = path_workflow, path_yaml = path_yaml)
+
+    status_prepare <- system2(
+      "Rscript",
+      args = c(
+        shQuote(prepare_workflow),
+        "--raw", shQuote(path_raw),
+        "--temp", shQuote(path_temp),
+        "--workflow", shQuote(path_workflow),
+        "--mzmine", shQuote(path_mzmine),
+        "--result", shQuote(path_result),
+        "--yaml", shQuote(path_yaml),
+        "--qc", shQuote(qc),
+        "--package-mode", shQuote(package_mode),
+        "--local-pkg-root", shQuote(local_pkg_root)
+      )
+    )
+
+    if (!identical(status_prepare, 0L)) {
+      stop("prepare_workflow.R failed with exit code: ", status_prepare)
+    }
+  } else {
+    if (!file.exists(config_candidate)) {
+      stop("Skipping prepare because --start-from is not preprocessing, but config was not found: ",
+           config_candidate,
+           ". Provide --config <path/to/config.yml> or run from preprocessing.")
+    }
+  }
+
+  config_file <- config_candidate
 }
 
-# Run workflow
-config_file <- paste0(path_result, "/config.yml")
+run_args <- c(shQuote(run_workflow), shQuote(config_file))
+if (!is_blank(start_from)) {
+  run_args <- c(run_args, "--start-from", shQuote(start_from))
+}
+
 status_run <- system2(
   "Rscript",
-  args = c(shQuote(run_workflow), shQuote(config_file))
+  args = run_args
 )
 
 if (!identical(status_run, 0L)) {
