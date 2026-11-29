@@ -228,15 +228,19 @@ estimate_batch_shift <- function(ref, df, min_anchors = 20L, rt_win = 0.3) {
 
 # Align features from two peaktables
 # shift_ppm / shift_rt: systematic offset of df2 relative to df1, removed before matching
-# best_match = TRUE: keeps the best match per df1 feature (closest batch-wide
-#   median intensity, then closest m/z + RT)
+# best_match = TRUE: keeps the best match per df1 feature: candidates whose
+#   batch-wide median gap is within thres_batch_median_tie of the smallest are
+#   tied; the tie is broken by the lower |overlap log2 ratio|, then m/z + RT distance
 # thres_cor / thres_log2ratio / thres_batch_median: NA disables the filter
 # thres_batch_median: max |difference| (log2) between the batch-wide median
 #   intensities of the two features
+# thres_batch_median_tie: batch-median gaps within this (log2) of the best count
+#   as tied in best_match; NA = 0 (only equal gaps tie)
 # prefer_df2_keys: sample keys whose columns are taken from df2 when both tables have them
 # sample_keys: sample keys (Sample-type) used for the batch-wide median; empty = all samples
 align_features <- function(df1, df2, thres_mz_ppm = 3, thres_rt_min = 0.1, best_match = TRUE,
                            thres_cor = 0.7, thres_log2ratio = 0.3, thres_batch_median = 3,
+                           thres_batch_median_tie = 0.2,
                            shift_ppm = 0, shift_rt = 0,
                            prefer_df2_keys = character(0),
                            sample_keys = character(0),
@@ -370,11 +374,19 @@ align_features <- function(df1, df2, thres_mz_ppm = 3, thres_rt_min = 0.1, best_
   if (nrow(pairs) == 0) return(empty())
 
   if (best_match) {
-    # Best candidate per df1 feature: closest batch-wide median, ties broken by
-    # m/z + RT distance
+    # Best candidate per df1 feature. The batch-wide median decides coarsely:
+    # candidates within thres_batch_median_tie (log2) of the smallest gap are tied
+    # (a missing gap ranks last). Among tied candidates (e.g. near-duplicate rows,
+    # whose gaps differ only by noise) the lower |overlap log2 ratio| wins (same raw
+    # files, so 0 means identical integration), then the closer m/z + RT.
+    tie   <- if (is.na(thres_batch_median_tie)) 0 else thres_batch_median_tie
+    gap   <- ifelse(is.na(pairs$int_diff), Inf, pairs$int_diff)
+    best  <- ave(gap, pairs$.i, FUN = min)
+    pairs <- pairs[gap <= best + tie, , drop = FALSE]
     pairs$dist <- pairs$mz_ppm / thres_mz_ppm + pairs$rt_diff / thres_rt_min
-    ord_int    <- ifelse(is.na(pairs$int_diff), Inf, pairs$int_diff)
-    pairs <- pairs[order(pairs$.i, ord_int, pairs$dist), , drop = FALSE]
+    ord_l2r    <- if (use_quality) abs(pairs$score) else rep(0, nrow(pairs))
+    ord_l2r[is.na(ord_l2r)] <- Inf
+    pairs <- pairs[order(pairs$.i, ord_l2r, pairs$dist), , drop = FALSE]
     pairs <- pairs[!duplicated(pairs$.i), , drop = FALSE]
   }
 
@@ -448,6 +460,7 @@ clean_merged <- function(df) {
 merge_table_list <- function(tables, label,
                              thres_mz_ppm = 3, thres_rt_min = 0.1, best_match = TRUE,
                              thres_cor = 0.7, thres_log2ratio = 0.3, thres_batch_median = 3,
+                             thres_batch_median_tie = 0.2,
                              shift_correction = TRUE, overlap_col_assignment = NULL,
                              shifts = NULL,
                              thres_dup_mz_ppm = thres_mz_ppm, thres_dup_rt_min = thres_rt_min,
@@ -505,6 +518,7 @@ merge_table_list <- function(tables, label,
                           best_match = best_match,
                           thres_cor = thres_cor, thres_log2ratio = thres_log2ratio,
                           thres_batch_median = thres_batch_median,
+                          thres_batch_median_tie = thres_batch_median_tie,
                           shift_ppm = shift$ppm, shift_rt = shift$rt,
                           prefer_df2_keys = prefer_keys,
                           sample_keys = sample_keys,
@@ -581,6 +595,7 @@ thres_rt_min     <- cfg_threshold(cfg$thres_rt_min, 0.1)
 thres_cor        <- cfg_threshold(cfg$thres_cor, 0.7)
 thres_log2ratio  <- cfg_threshold(cfg$thres_log2ratio, 0.3)
 thres_batch_median <- cfg_threshold(cfg$thres_batch_median, 3)
+thres_batch_median_tie <- cfg_threshold(cfg$thres_batch_median_tie, 0.2)
 best_match       <- if (wf_is_blank(cfg$best_match)) TRUE else wf_as_flag(cfg$best_match)
 shift_correction <- if (wf_is_blank(cfg$shift_correction)) TRUE else wf_as_flag(cfg$shift_correction)
 
@@ -617,6 +632,8 @@ cat("thres_log2ratio: ", if (is.na(thres_log2ratio)) "disabled" else thres_log2r
     "(after per-sample centering)\n")
 cat("thres_batch_median:", if (is.na(thres_batch_median)) "disabled" else thres_batch_median,
     "(log2, batch-wide median of Sample-type injections)\n")
+cat("thres_batch_median_tie:", if (is.na(thres_batch_median_tie)) "0 (disabled)" else thres_batch_median_tie,
+    "(log2; best_match ties broken by overlap log2 ratio)\n")
 cat("best_match:      ", best_match, "\n")
 cat("shift_correction:", shift_correction, "\n")
 
@@ -694,6 +711,7 @@ tnames_to_run <- Filter(function(n) table_specs[[n]]$run, names(table_specs))
 
 process_one_table <- function(tname, thres_mz_ppm = 3, thres_rt_min = 0.1, best_match = TRUE,
                               thres_cor = 0.7, thres_log2ratio = 0.3, thres_batch_median = 3,
+                              thres_batch_median_tie = 0.2,
                               shift_correction = TRUE,
                               shifts = NULL,
                               thres_dup_mz_ppm = thres_mz_ppm, thres_dup_rt_min = thres_rt_min) {
@@ -719,6 +737,7 @@ process_one_table <- function(tname, thres_mz_ppm = 3, thres_rt_min = 0.1, best_
                           best_match = best_match,
                           thres_cor = thres_cor, thres_log2ratio = thres_log2ratio,
                           thres_batch_median = thres_batch_median,
+                          thres_batch_median_tie = thres_batch_median_tie,
                           shift_correction = shift_correction,
                           overlap_col_assignment = overlap_col_assignment,
                           shifts = shifts,
@@ -742,6 +761,7 @@ process_one_table <- function(tname, thres_mz_ppm = 3, thres_rt_min = 0.1, best_
 merge_args <- list(thres_mz_ppm = thres_mz_ppm, thres_rt_min = thres_rt_min,
                    best_match = best_match, thres_cor = thres_cor,
                    thres_log2ratio = thres_log2ratio, thres_batch_median = thres_batch_median,
+                   thres_batch_median_tie = thres_batch_median_tie,
                    shift_correction = shift_correction,
                    thres_dup_mz_ppm = thres_dup_mz_ppm, thres_dup_rt_min = thres_dup_rt_min)
 
