@@ -62,13 +62,26 @@ Optional arguments include `--workflow`, `--mzmine`, `--temp`, `--yaml`, and `--
 
 ### Docker mode
 
-Execute a workflow script directly:
+Execute a workflow script directly using qiangao/metpipe:1.1 or mpcbmr/metpipe:1.1 image:
+
+- Prepare the parameter file config.yml:
 
 ```bash
 docker run --rm \
-  qiangao/metpipe:0.8 \
-  Rscript /wd/prepare_workflow.R --raw /path/to/raw_folder --result /path/to/output_folder
+  qiangao/metpipe:1.1 \
+  Rscript /wd/prepare_and_run_workflow.R --run-module prep_yaml
+  --raw /path/to/raw_folder 
 ```
+
+- Run workflow with config.yml
+
+```bash
+docker run --rm \
+  qiangao/metpipe:1.1 \
+  Rscript /wd/prepare_and_run_workflow.R --start-from preprocess
+  --config /path/to/config.yml
+```
+
 
 ## Output reports
 
