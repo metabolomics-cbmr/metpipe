@@ -1,6 +1,6 @@
 # metpipe
 
-`metpipe` is an R package for reproducible processing of untargeted metabolomics/lipidomics data. It handles the full process from raw data files to analysis-ready feature matrices, with native support for two widely used software platforms: **mzMine** and **MS-DIAL**. Detailed documentation is available at [qian-gao.github.io/metpipe_docs](https://qian-gao.github.io/metpipe_docs/).
+`metpipe` is an R package for reproducible processing of untargeted metabolomics/lipidomics data. It handles the full process from raw data files to analysis-ready feature matrices, with native support for two widely used software platforms: **mzMine** and **MS-DIAL**. Detailed documentation is available at [metabolomics-cbmr.github.io/metpipe_docs](https://metabolomics-cbmr.github.io/metpipe_docs/).
 
 The package is designed for researchers who need a consistent pipeline across studies, either working interactively in R or running automated batch workflows.
 
@@ -17,15 +17,9 @@ The package is designed for researchers who need a consistent pipeline across st
 
 ## Package organization
 
-- Reusable data-processing functions are provided as package API in `R/`.
 - End-to-end pipeline entry scripts are distributed in `inst/scripts/`.
 - Workflow templates and reports are in `inst/scripts/*.qmd`.
 
-The package is designed so users can either call API functions directly, or run the scripted workflow process.
-
-## Source
-
-The package source is available on GitHub at [qian-gao/metpipe](https://github.com/qian-gao/metpipe).
 
 ## Installation
 
@@ -33,11 +27,11 @@ The package source is available on GitHub at [qian-gao/metpipe](https://github.c
 
 ```r
 install.packages("remotes")
-remotes::install_github("qian-gao/metpipe")
+remotes::install_github("metabolomics-cbmr.github.io/metpipe")
 ```
 ### From Docker
 
-Docker images are available for users who want to run the full workflow without installing R and dependencies. Available on Docker Hub at [qiangao/metpipe](https://hub.docker.com/r/qiangao/metpipe).
+Docker images are available for users who want to run the full workflow without installing R and dependencies. Available on Docker Hub at [mpcbmr/metpipe](https://hub.docker.com/r/mpcbmr/metpipe).
 
 ## Usage
 
@@ -58,17 +52,17 @@ system2("Rscript", c(
 ))
 ```
 
-Optional arguments include `--workflow`, `--mzmine`, `--temp`, `--yaml`, and `--qc`.
+Optional arguments include `--config`, `--meta` and `--qc`.
 
 ### Docker mode
 
-Execute a workflow script directly using qiangao/metpipe:1.1 or mpcbmr/metpipe:1.1 image:
+Execute a workflow script directly:
 
 - Prepare the parameter file config.yml:
 
 ```bash
 docker run --rm \
-  qiangao/metpipe:1.1 \
+  qiangao/mpcbmr:1.1 \
   Rscript /wd/prepare_and_run_workflow.R --run-module prep_yaml
   --raw /path/to/raw_folder 
 ```
@@ -77,7 +71,7 @@ docker run --rm \
 
 ```bash
 docker run --rm \
-  qiangao/metpipe:1.1 \
+  qiangao/mpcbmr:1.1 \
   Rscript /wd/prepare_and_run_workflow.R --start-from preprocess
   --config /path/to/config.yml
 ```
